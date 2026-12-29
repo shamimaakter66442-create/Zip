@@ -37,7 +37,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,14 +59,16 @@ import com.example.R
 import com.example.ai.GeminiStudioViewModel
 import com.example.core.GoogleAuthHelper
 import com.example.core.SignInCancelledException
+import com.example.data.AnimationPresetRecord
+import com.example.data.CloudProjectRecord
 import com.example.ui.components.ExportProgressDialog
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BuilderScreen
 import com.example.ui.screens.ExplorerScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.HubScreen
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -100,79 +101,97 @@ private val studioTabs =
 fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val auth = remember { Firebase.auth }
 
-  var currentUser by remember { mutableStateOf<FirebaseUser?>(auth.currentUser) }
+  // Never crash at launch if FirebaseApp failed to initialize (e.g., offline or missing google-services.json)
+  val isFirebaseReady = remember {
+    runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+  }
+  val auth = remember(isFirebaseReady) {
+    if (isFirebaseReady) runCatching { Firebase.auth }.getOrNull() else null
+  }
+
+  var currentUser by remember { mutableStateOf<FirebaseUser?>(runCatching { auth?.currentUser }.getOrNull()) }
   var isAuthLoading by remember { mutableStateOf(false) }
   var authError by remember { mutableStateOf<String?>(null) }
 
   DisposableEffect(auth) {
-    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-      currentUser = firebaseAuth.currentUser
+    if (auth == null) {
+      onDispose {}
+    } else {
+      val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        currentUser = firebaseAuth.currentUser
+      }
+      runCatching { auth.addAuthStateListener(listener) }
+      onDispose { runCatching { auth.removeAuthStateListener(listener) } }
     }
-    auth.addAuthStateListener(listener)
-    onDispose { auth.removeAuthStateListener(listener) }
   }
 
-  LaunchedEffect(Unit) {
-    if (auth.currentUser == null) {
-      GoogleAuthHelper.attemptAutoSignIn(context)?.let { user ->
+  LaunchedEffect(auth) {
+    if (auth != null && auth.currentUser == null) {
+      runCatching { GoogleAuthHelper.attemptAutoSignIn(context) }.getOrNull()?.let { user ->
         currentUser = user
       }
     }
   }
 
-  val signedInUser = currentUser
-  if (signedInUser == null) {
-    AuthScreen(
-      isLoading = isAuthLoading,
-      errorMessage = authError,
-      onSignInClick = {
-        scope.launch {
-          isAuthLoading = true
-          authError = null
-          GoogleAuthHelper.signInWithGoogle(context)
-            .onSuccess { user ->
-              currentUser = user
+  val onSignInClick: () -> Unit = {
+    if (!isFirebaseReady || auth == null) {
+      authError = "Firebase is not initialized in this build."
+    } else {
+      scope.launch {
+        isAuthLoading = true
+        authError = null
+        GoogleAuthHelper.signInWithGoogle(context)
+          .onSuccess { user -> currentUser = user }
+          .onFailure { ex ->
+            if (ex !is SignInCancelledException) {
+              authError = ex.message ?: "Google Sign-In failed. Check SHA-1 & network."
             }
-            .onFailure { ex ->
-              if (ex !is SignInCancelledException) {
-                authError = ex.message ?: "Google Sign-In failed. Please try again."
-              }
-            }
-          isAuthLoading = false
-        }
-      },
-    )
-  } else {
-    key(signedInUser.uid) {
-      AuthenticatedStudioShell(
-        user = signedInUser,
-        studioViewModel = studioViewModel,
-        onSignOut = {
-          scope.launch {
-            GoogleAuthHelper.signOut(context)
-            currentUser = null
           }
-        },
-      )
+        isAuthLoading = false
+      }
     }
   }
+
+  val onSignOutClick: () -> Unit = {
+    scope.launch {
+      GoogleAuthHelper.signOut(context)
+      currentUser = null
+    }
+  }
+
+  StudioShell(
+    isFirebaseReady = isFirebaseReady,
+    user = currentUser,
+    isAuthLoading = isAuthLoading,
+    authError = authError,
+    studioViewModel = studioViewModel,
+    onSignInClick = onSignInClick,
+    onSignOut = onSignOutClick,
+  )
 }
 
 @Composable
-private fun AuthenticatedStudioShell(
-  user: FirebaseUser,
+private fun StudioShell(
+  isFirebaseReady: Boolean,
+  user: FirebaseUser?,
+  isAuthLoading: Boolean,
+  authError: String?,
   studioViewModel: StudioViewModel,
+  onSignInClick: () -> Unit,
   onSignOut: () -> Unit,
 ) {
   val context = LocalContext.current
-  val cloudHubViewModel: CloudHubViewModel =
-    viewModel(
-      key = user.uid,
-      factory = CloudHubViewModel.factory(context, user.uid),
-    )
-  val geminiViewModel: GeminiStudioViewModel = viewModel(key = "gemini_${user.uid}")
+  val cloudHubViewModel: CloudHubViewModel? =
+    if (isFirebaseReady && user != null) {
+      viewModel(
+        key = user.uid,
+        factory = CloudHubViewModel.factory(context, user.uid),
+      )
+    } else {
+      null
+    }
+  val geminiViewModel: GeminiStudioViewModel = viewModel(key = "gemini_${user?.uid ?: "guest"}")
 
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -195,10 +214,22 @@ private fun AuthenticatedStudioShell(
   val isPrivateRepo by studioViewModel.isPrivateRepo.collectAsStateWithLifecycle()
   val cloudBuildState by studioViewModel.cloudBuildState.collectAsStateWithLifecycle()
 
-  val cloudProjects by cloudHubViewModel.cloudProjects.collectAsStateWithLifecycle()
-  val savedPresets by cloudHubViewModel.savedPresets.collectAsStateWithLifecycle()
-  val isSyncing by cloudHubViewModel.isSyncing.collectAsStateWithLifecycle()
-  val cloudStatusEvent by cloudHubViewModel.statusEvent.collectAsStateWithLifecycle()
+  val cloudProjects: List<CloudProjectRecord> =
+    if (cloudHubViewModel != null) {
+      cloudHubViewModel.cloudProjects.collectAsStateWithLifecycle().value
+    } else emptyList()
+  val savedPresets: List<AnimationPresetRecord> =
+    if (cloudHubViewModel != null) {
+      cloudHubViewModel.savedPresets.collectAsStateWithLifecycle().value
+    } else emptyList()
+  val isSyncing: Boolean =
+    if (cloudHubViewModel != null) {
+      cloudHubViewModel.isSyncing.collectAsStateWithLifecycle().value
+    } else false
+  val cloudStatusEvent: String? =
+    if (cloudHubViewModel != null) {
+      cloudHubViewModel.statusEvent.collectAsStateWithLifecycle().value
+    } else null
   val geminiState by geminiViewModel.uiState.collectAsStateWithLifecycle()
 
   var pendingBuilderOutputName by remember { mutableStateOf("project-apk-builder.zip") }
@@ -215,15 +246,13 @@ private fun AuthenticatedStudioShell(
   LaunchedEffect(cloudStatusEvent) {
     val msg = cloudStatusEvent ?: return@LaunchedEffect
     snackbarHostState.showSnackbar(msg)
-    cloudHubViewModel.consumeStatusEvent()
+    cloudHubViewModel?.consumeStatusEvent()
   }
 
   // Zero-permission Storage Access Framework launchers
   val pickZipLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-      if (uri != null) {
-        studioViewModel.analyzeZip(uri)
-      }
+      if (uri != null) studioViewModel.analyzeZip(uri)
     }
 
   val exportBuilderZipLauncher =
@@ -245,9 +274,7 @@ private fun AuthenticatedStudioShell(
 
   val extractFolderLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri: Uri? ->
-      if (treeUri != null) {
-        studioViewModel.extractArchiveToFolder(treeUri)
-      }
+      if (treeUri != null) studioViewModel.extractArchiveToFolder(treeUri)
     }
 
   val saveBuiltApkLauncher =
@@ -465,8 +492,12 @@ private fun AuthenticatedStudioShell(
 
           composable(ROUTE_HUB) {
             HubScreen(
-              userEmail = user.email.orEmpty(),
-              userDisplayName = user.displayName.orEmpty(),
+              isFirebaseReady = isFirebaseReady,
+              isSignedIn = user != null,
+              isAuthLoading = isAuthLoading,
+              authError = authError,
+              userEmail = user?.email.orEmpty(),
+              userDisplayName = user?.displayName.orEmpty(),
               activeProject = activeProject,
               isGitHubConnected = isGitHubConnected,
               githubUsername = githubUsername,
@@ -474,21 +505,39 @@ private fun AuthenticatedStudioShell(
               savedPresets = savedPresets,
               isSyncing = isSyncing,
               geminiState = geminiState,
+              onSignInClick = onSignInClick,
               onSyncActiveProject = {
-                activeProject?.let { proj ->
-                  cloudHubViewModel.syncProject(proj, "Manual Cloud Sync")
+                val vm = cloudHubViewModel
+                val proj = activeProject
+                if (vm == null) {
+                  studioViewModel.showMessage("Sign in with Google first to sync to Firestore.")
+                } else if (proj != null) {
+                  vm.syncProject(proj, "Manual Cloud Sync")
                 }
               },
-              onDeleteCloudProject = { cloudHubViewModel.deleteCloudProject(it) },
+              onDeleteCloudProject = { cloudHubViewModel?.deleteCloudProject(it) },
               onSavePreset = { name, type, dur, damp, stiff, code ->
-                cloudHubViewModel.saveAnimationPreset(name, type, dur, damp, stiff, code)
+                val vm = cloudHubViewModel
+                if (vm == null) {
+                  studioViewModel.showMessage("Sign in with Google first to save presets to cloud.")
+                } else {
+                  vm.saveAnimationPreset(name, type, dur, damp, stiff, code)
+                }
               },
-              onDeletePreset = { cloudHubViewModel.deleteAnimationPreset(it) },
+              onDeletePreset = { cloudHubViewModel?.deleteAnimationPreset(it) },
               onSendGeminiPrompt = { prompt ->
-                geminiViewModel.sendPrompt(prompt, activeProject)
+                if (!isFirebaseReady) {
+                  studioViewModel.showMessage("Firebase AI Logic is not initialized in this build.")
+                } else {
+                  geminiViewModel.sendPrompt(prompt, activeProject)
+                }
               },
               onGenerateAnimWithGemini = { desc ->
-                geminiViewModel.generateAnimationSnippet(desc)
+                if (!isFirebaseReady) {
+                  Result.failure(IllegalStateException("Firebase AI Logic is not initialized."))
+                } else {
+                  geminiViewModel.generateAnimationSnippet(desc)
+                }
               },
               onClearGeminiChat = { geminiViewModel.clearConversation() },
               onSignOut = onSignOut,

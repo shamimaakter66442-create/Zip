@@ -66,15 +66,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
-  private val _githubUsername = MutableStateFlow(SecureTokenStore.loadUsername(application))
+  private val _githubUsername =
+    MutableStateFlow(runCatching { SecureTokenStore.loadUsername(application) }.getOrDefault(""))
   val githubUsername: StateFlow<String> = _githubUsername.asStateFlow()
 
   private val _isGitHubConnected =
-    MutableStateFlow(SecureTokenStore.loadToken(application).isNotBlank())
+    MutableStateFlow(
+      runCatching { SecureTokenStore.loadToken(application).isNotBlank() }.getOrDefault(false)
+    )
   val isGitHubConnected: StateFlow<Boolean> = _isGitHubConnected.asStateFlow()
 
   private val _isPrivateRepo =
-    MutableStateFlow(SecureTokenStore.loadPrivateRepoPreference(application))
+    MutableStateFlow(
+      runCatching { SecureTokenStore.loadPrivateRepoPreference(application) }.getOrDefault(true)
+    )
   val isPrivateRepo: StateFlow<Boolean> = _isPrivateRepo.asStateFlow()
 
   private val _cloudBuildState = MutableStateFlow<CloudBuildState>(CloudBuildState.Idle)

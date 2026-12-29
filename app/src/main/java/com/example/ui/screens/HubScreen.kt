@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ai.GeminiUiState
+import com.example.core.GoogleSignInButton
 import com.example.core.NetworkAndNotifications
 import com.example.data.AnimationPresetRecord
 import com.example.data.AnimationPresetType
@@ -69,6 +70,10 @@ import com.example.ui.theme.MonoFontFamily
 
 @Composable
 fun HubScreen(
+  isFirebaseReady: Boolean,
+  isSignedIn: Boolean,
+  isAuthLoading: Boolean,
+  authError: String?,
   userEmail: String,
   userDisplayName: String,
   activeProject: AnalyzedProject?,
@@ -78,6 +83,7 @@ fun HubScreen(
   savedPresets: List<AnimationPresetRecord>,
   isSyncing: Boolean,
   geminiState: GeminiUiState,
+  onSignInClick: () -> Unit,
   onSyncActiveProject: () -> Unit,
   onDeleteCloudProject: (String) -> Unit,
   onSavePreset: (String, AnimationPresetType, Int, Float, Float, String) -> Unit,
@@ -124,6 +130,10 @@ fun HubScreen(
       when (selectedTab) {
         0 ->
           ConnectionsTab(
+            isFirebaseReady = isFirebaseReady,
+            isSignedIn = isSignedIn,
+            isAuthLoading = isAuthLoading,
+            authError = authError,
             userEmail = userEmail,
             userDisplayName = userDisplayName,
             activeProject = activeProject,
@@ -131,6 +141,7 @@ fun HubScreen(
             githubUsername = githubUsername,
             cloudProjects = cloudProjects,
             isSyncing = isSyncing,
+            onSignInClick = onSignInClick,
             onSyncActiveProject = onSyncActiveProject,
             onDeleteCloudProject = onDeleteCloudProject,
             onSignOut = onSignOut,
@@ -158,6 +169,10 @@ fun HubScreen(
 
 @Composable
 private fun ConnectionsTab(
+  isFirebaseReady: Boolean,
+  isSignedIn: Boolean,
+  isAuthLoading: Boolean,
+  authError: String?,
   userEmail: String,
   userDisplayName: String,
   activeProject: AnalyzedProject?,
@@ -165,6 +180,7 @@ private fun ConnectionsTab(
   githubUsername: String,
   cloudProjects: List<CloudProjectRecord>,
   isSyncing: Boolean,
+  onSignInClick: () -> Unit,
   onSyncActiveProject: () -> Unit,
   onDeleteCloudProject: (String) -> Unit,
   onSignOut: () -> Unit,
@@ -179,58 +195,98 @@ private fun ConnectionsTab(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
-      Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(14.dp),
+      if (isSignedIn) {
+        Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+          modifier = Modifier.fillMaxWidth(),
         ) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-              Modifier.size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(14.dp),
           ) {
-            Icon(
-              imageVector = Icons.Rounded.VerifiedUser,
-              contentDescription = "Google account connected",
-              tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.size(44.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(MaterialTheme.colorScheme.primaryContainer),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.VerifiedUser,
+                contentDescription = "Google account connected",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = userDisplayName.ifBlank { "Google Account Connected" },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = userEmail.ifBlank { "Signed in via Credential Manager" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            OutlinedButton(
+              onClick = onSignOut,
+              modifier = Modifier.testTag("sign_out_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                contentDescription = "Sign out",
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(4.dp))
+              Text("Sign Out")
+            }
           }
-          Spacer(Modifier.width(12.dp))
-          Column(modifier = Modifier.weight(1f)) {
+        }
+      } else {
+        Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-              text = userDisplayName.ifBlank { "Google Account Connected" },
-              style = MaterialTheme.typography.titleSmall,
+              text = "Connect Google Account",
+              style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = userEmail.ifBlank { "Signed in via Credential Manager" },
+              text =
+                if (isFirebaseReady) {
+                  "Sign in with Google to enable private Firestore cloud sync and saved Animation Studio presets. All local ZIP & APK Builder tools work without signing in."
+                } else {
+                  "Firebase is unavailable in this build. Local ZIP tools, APK Builder, and live Animation Studio still work offline."
+                },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
             )
-          }
-          OutlinedButton(
-            onClick = onSignOut,
-            modifier = Modifier.testTag("sign_out_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.Logout,
-              contentDescription = "Sign out",
-              modifier = Modifier.size(16.dp),
+            GoogleSignInButton(
+              isLoading = isAuthLoading,
+              onClick = onSignInClick,
+              label = "Sign in with Google",
             )
-            Spacer(Modifier.width(4.dp))
-            Text("Sign Out")
+            if (!authError.isNullOrBlank()) {
+              Text(
+                text = authError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
           }
         }
       }
@@ -247,10 +303,34 @@ private fun ConnectionsTab(
 
     item {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ConnectionRow(Icons.Rounded.CloudDone, "Firebase Firestore", "Connected • Owner-scoped rules active", true)
-        ConnectionRow(Icons.Rounded.VerifiedUser, "Google Sign-In", "Connected • Credential Manager", true)
-        ConnectionRow(Icons.Rounded.Security, "Firebase App Check", "Active • Protects AI Logic & Firestore", true)
-        ConnectionRow(Icons.Rounded.AutoAwesome, "Gemini AI Logic", "Ready • gemini-4-hydrogen + fallback", true)
+        ConnectionRow(
+          Icons.Rounded.CloudDone,
+          "Firebase Firestore",
+          when {
+            !isFirebaseReady -> "Offline / not configured in this build"
+            isSignedIn -> "Connected • Owner-scoped rules active"
+            else -> "Ready • Sign in with Google to sync"
+          },
+          isFirebaseReady && isSignedIn,
+        )
+        ConnectionRow(
+          Icons.Rounded.VerifiedUser,
+          "Google Sign-In",
+          if (isSignedIn) "Connected • Credential Manager" else "Tap Sign in above to connect",
+          isSignedIn,
+        )
+        ConnectionRow(
+          Icons.Rounded.Security,
+          "Firebase App Check",
+          if (isFirebaseReady) "Active • Protects AI Logic & Firestore" else "Waiting for Firebase init",
+          isFirebaseReady,
+        )
+        ConnectionRow(
+          Icons.Rounded.AutoAwesome,
+          "Gemini AI Logic",
+          if (isFirebaseReady) "Ready • gemini-4-hydrogen + fallback" else "Offline / unavailable in this build",
+          isFirebaseReady,
+        )
         ConnectionRow(Icons.Rounded.MotionPhotosAuto, "Animation Studio", "Ready • Live Compose preview + Cloud save", true)
         ConnectionRow(
           Icons.Rounded.Code,

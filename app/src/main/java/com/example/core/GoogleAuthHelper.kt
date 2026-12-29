@@ -66,7 +66,8 @@ object GoogleAuthHelper {
    */
   suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
     val activity = context.findActivity() ?: return null
-    if (Firebase.auth.currentUser != null) return Firebase.auth.currentUser
+    val auth = runCatching { Firebase.auth }.getOrNull() ?: return null
+    if (auth.currentUser != null) return auth.currentUser
     val clientId = getWebClientId(context)
     if (clientId.isBlank()) {
       Log.w(TAG, "default_web_client_id missing; skipping auto sign-in.")
