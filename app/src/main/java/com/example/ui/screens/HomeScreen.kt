@@ -58,6 +58,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.ZipSecurity
 import com.example.model.AnalyzedProject
+import com.example.ui.components.PermissionsReadinessCard
 import com.example.ui.components.ProjectTypeBadge
 import com.example.ui.components.ReadinessRing
 import com.example.ui.components.SectionHeader
@@ -76,6 +77,9 @@ fun HomeScreen(
   onOpenBuilder: () -> Unit,
   onExtractZip: () -> Unit,
   onDismissError: () -> Unit,
+  isGitHubConnected: Boolean,
+  githubUsername: String,
+  onNotify: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -199,6 +203,15 @@ fun HomeScreen(
         item {
           EmptyWorkbenchCard(onPickZip = onPickZip, onLoadDemo = onLoadDemo)
         }
+      }
+
+      // Permissions & Play Store Readiness Card
+      item {
+        PermissionsReadinessCard(
+          isGitHubConnected = isGitHubConnected,
+          githubUsername = githubUsername,
+          onNotify = onNotify,
+        )
       }
 
       // How it works card

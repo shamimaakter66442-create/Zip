@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.ApkBuilderEngine
 import com.example.core.GitHubCloudBuilder
+import com.example.core.NetworkAndNotifications
 import com.example.core.ProjectAnalyzer
 import com.example.core.SecureTokenStore
 import com.example.data.ProjectHistoryEntity
@@ -376,6 +377,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         CloudBuildState.Failed("Connect your GitHub token first to compile an APK automatically.")
       return
     }
+    if (!NetworkAndNotifications.isInternetConnected(context)) {
+      _cloudBuildState.value =
+        CloudBuildState.Failed(
+          "No active internet connection. Please turn on Wi-Fi or mobile data and try again."
+        )
+      return
+    }
     val override = _buildOverride.value
     val preferredName =
       override.appName.ifBlank {
@@ -446,15 +454,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
               runUrl = downloaded.runUrl,
             )
           _snackbarMessage.value = "APK ready: ${downloaded.fileName}"
+          NetworkAndNotifications.notifyBuildFinished(
+            context = context,
+            title = "APK Build Complete!",
+            message = "${downloaded.fileName} is ready to save to Downloads.",
+          )
         } catch (ce: CancellationException) {
           throw ce
         } catch (ex: Throwable) {
+          val msg = ex.message ?: "Cloud APK build failed."
           _cloudBuildState.value =
             CloudBuildState.Failed(
-              message = ex.message ?: "Cloud APK build failed.",
+              message = msg,
               repoUrl = repoUrl,
               runUrl = runUrl,
             )
+          NetworkAndNotifications.notifyBuildFinished(
+            context = context,
+            title = "APK Build Failed",
+            message = msg,
+          )
         }
       }
   }

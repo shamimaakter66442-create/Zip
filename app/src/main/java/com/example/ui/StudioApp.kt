@@ -306,6 +306,9 @@ fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
               onOpenBuilder = { navigateToTab(ROUTE_BUILDER) },
               onExtractZip = launchExtract,
               onDismissError = { studioViewModel.dismissAnalysisError() },
+              isGitHubConnected = isGitHubConnected,
+              githubUsername = githubUsername,
+              onNotify = { studioViewModel.showMessage(it) },
             )
           }
 
