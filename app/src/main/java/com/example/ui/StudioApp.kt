@@ -1,8 +1,11 @@
 package com.example.ui
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,9 +97,16 @@ fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
   val exportState by studioViewModel.exportState.collectAsStateWithLifecycle()
   val history by studioViewModel.history.collectAsStateWithLifecycle()
   val snackbarMessage by studioViewModel.snackbarMessage.collectAsStateWithLifecycle()
+  val isGitHubConnected by studioViewModel.isGitHubConnected.collectAsStateWithLifecycle()
+  val githubUsername by studioViewModel.githubUsername.collectAsStateWithLifecycle()
+  val isPrivateRepo by studioViewModel.isPrivateRepo.collectAsStateWithLifecycle()
+  val cloudBuildState by studioViewModel.cloudBuildState.collectAsStateWithLifecycle()
 
+  val context = LocalContext.current
   var pendingBuilderOutputName by remember { mutableStateOf("project-apk-builder.zip") }
   var pendingApkOutputName by remember { mutableStateOf("repackaged-unsigned.apk") }
+  var pendingBuiltApkPath by remember { mutableStateOf("") }
+  var pendingBuiltApkName by remember { mutableStateOf("built-app.apk") }
 
   LaunchedEffect(snackbarMessage) {
     val msg = snackbarMessage ?: return@LaunchedEffect
@@ -134,6 +145,33 @@ fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
         studioViewModel.extractArchiveToFolder(treeUri)
       }
     }
+
+  val saveBuiltApkLauncher =
+    rememberLauncherForActivityResult(
+      ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+    ) { destUri: Uri? ->
+      if (destUri != null && pendingBuiltApkPath.isNotBlank()) {
+        studioViewModel.saveBuiltApkToUri(pendingBuiltApkPath, destUri, pendingBuiltApkName)
+      }
+    }
+
+  val shareBuiltApk: (String, String) -> Unit = { path, fileName ->
+    runCatching {
+      val file = File(path)
+      val contentUri =
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+      val sendIntent =
+        Intent(Intent.ACTION_SEND).apply {
+          type = "application/vnd.android.package-archive"
+          putExtra(Intent.EXTRA_STREAM, contentUri)
+          putExtra(Intent.EXTRA_SUBJECT, fileName)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+      context.startActivity(Intent.createChooser(sendIntent, "Share or Install $fileName"))
+    }.onFailure { ex ->
+      studioViewModel.showMessage(ex.message ?: "Could not share APK file.")
+    }
+  }
 
   val launchPickZip = {
     pickZipLauncher.launch(
@@ -293,8 +331,24 @@ fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
             BuilderScreen(
               project = activeProject,
               buildOverride = buildOverride,
+              isGitHubConnected = isGitHubConnected,
+              githubUsername = githubUsername,
+              isPrivateRepo = isPrivateRepo,
+              cloudBuildState = cloudBuildState,
               onPickZip = launchPickZip,
               onUpdateOverride = { studioViewModel.updateBuildOverride(it) },
+              onConnectGitHub = { studioViewModel.connectGitHubToken(it) },
+              onDisconnectGitHub = { studioViewModel.disconnectGitHub() },
+              onPrivateRepoChange = { studioViewModel.setPrivateRepo(it) },
+              onStartCloudBuild = { studioViewModel.startCloudApkBuild() },
+              onCancelCloudBuild = { studioViewModel.cancelCloudBuild() },
+              onDismissCloudBuild = { studioViewModel.dismissCloudBuildState() },
+              onSaveBuiltApk = { path, fileName ->
+                pendingBuiltApkPath = path
+                pendingBuiltApkName = fileName
+                saveBuiltApkLauncher.launch(fileName)
+              },
+              onShareBuiltApk = shareBuiltApk,
               onExportCloudBuilderZip = launchExportBuilderZip,
               onRepackageApk = launchRepackageApk,
               onExtractZip = launchExtract,

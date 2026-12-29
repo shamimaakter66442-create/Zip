@@ -26,34 +26,21 @@ object ApkBuilderEngine {
   ): String {
     val cleanTitle = projectName.ifBlank { "Android App" }
     val gradleSetupBlock =
-      if (hasGradleWrapper) {
-        """
-      - name: Setup Gradle Wrapper
-        run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-          else
-            echo "gradlew missing, will fall back to gradle CLI"
-          fi
+      """
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
       - name: Build APK (${variant.gradleTask})
         run: |
           if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
             ./gradlew ${variant.gradleTask} --no-daemon --stacktrace
           else
             gradle ${variant.gradleTask} --no-daemon --stacktrace
           fi
-        """.trimIndent()
-      } else {
-        """
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-
-      - name: Build APK (${variant.gradleTask})
-        run: gradle ${variant.gradleTask} --no-daemon --stacktrace
-        """.trimIndent()
-      }
+      """.trimIndent().prependIndent("      ")
 
     return """
 name: Build $cleanTitle APK

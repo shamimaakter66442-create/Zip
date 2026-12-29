@@ -123,3 +123,39 @@ data class FilePreviewState(
   val isTruncated: Boolean = false,
   val errorMessage: String? = null,
 )
+
+sealed interface CloudBuildState {
+  data object Idle : CloudBuildState
+  data object VerifyingToken : CloudBuildState
+  data class Uploading(
+    val stage: String,
+    val uploadedFiles: Int,
+    val totalFiles: Int,
+    val repoUrl: String = "",
+  ) : CloudBuildState
+  data class Building(
+    val stage: String,
+    val runStatus: String,
+    val elapsedSeconds: Int,
+    val repoUrl: String,
+    val runUrl: String,
+  ) : CloudBuildState
+  data class DownloadingApk(
+    val stage: String,
+    val repoUrl: String,
+    val runUrl: String,
+  ) : CloudBuildState
+  data class Succeeded(
+    val apkFileName: String,
+    val apkFilePath: String,
+    val apkSizeBytes: Long,
+    val repoUrl: String,
+    val runUrl: String,
+  ) : CloudBuildState
+  data class Failed(
+    val message: String,
+    val repoUrl: String = "",
+    val runUrl: String = "",
+  ) : CloudBuildState
+}
+

@@ -61,7 +61,9 @@ import com.example.core.ZipSecurity
 import com.example.model.AnalyzedProject
 import com.example.model.ApkBuildOverride
 import com.example.model.BuildVariant
+import com.example.model.CloudBuildState
 import com.example.model.ProjectType
+import com.example.ui.components.CloudApkCompilerCard
 import com.example.ui.components.ProjectTypeBadge
 import com.example.ui.components.ReadinessRing
 import com.example.ui.components.SectionHeader
@@ -72,8 +74,20 @@ import com.example.ui.theme.MonoFontFamily
 fun BuilderScreen(
   project: AnalyzedProject?,
   buildOverride: ApkBuildOverride,
+  isGitHubConnected: Boolean,
+  githubUsername: String,
+  isPrivateRepo: Boolean,
+  cloudBuildState: CloudBuildState,
   onPickZip: () -> Unit,
   onUpdateOverride: ((ApkBuildOverride) -> ApkBuildOverride) -> Unit,
+  onConnectGitHub: (String) -> Unit,
+  onDisconnectGitHub: () -> Unit,
+  onPrivateRepoChange: (Boolean) -> Unit,
+  onStartCloudBuild: () -> Unit,
+  onCancelCloudBuild: () -> Unit,
+  onDismissCloudBuild: () -> Unit,
+  onSaveBuiltApk: (path: String, fileName: String) -> Unit,
+  onShareBuiltApk: (path: String, fileName: String) -> Unit,
   onExportCloudBuilderZip: () -> Unit,
   onRepackageApk: () -> Unit,
   onExtractZip: () -> Unit,
@@ -160,6 +174,26 @@ fun BuilderScreen(
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+      }
+
+      // Real One-Tap Cloud APK Compiler (builds actual signed APK via GitHub Actions API)
+      if (project.projectType == ProjectType.ANDROID_GRADLE) {
+        item {
+          CloudApkCompilerCard(
+            isConnected = isGitHubConnected,
+            githubUsername = githubUsername,
+            isPrivateRepo = isPrivateRepo,
+            cloudBuildState = cloudBuildState,
+            onConnectToken = onConnectGitHub,
+            onDisconnect = onDisconnectGitHub,
+            onPrivateRepoChange = onPrivateRepoChange,
+            onStartBuild = onStartCloudBuild,
+            onCancelBuild = onCancelCloudBuild,
+            onDismissState = onDismissCloudBuild,
+            onSaveApk = onSaveBuiltApk,
+            onShareApk = onShareBuiltApk,
+          )
+        }
       }
 
       // Honest technical explanation banner

@@ -6,17 +6,24 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.ApkBuilderEngine
+import com.example.core.GitHubCloudBuilder
 import com.example.core.ProjectAnalyzer
+import com.example.core.SecureTokenStore
 import com.example.data.ProjectHistoryEntity
 import com.example.data.StudioDatabase
 import com.example.data.StudioRepository
 import com.example.model.AnalyzedProject
 import com.example.model.ApkBuildOverride
 import com.example.model.BuildVariant
+import com.example.model.CloudBuildState
 import com.example.model.ExportOperationState
 import com.example.model.FilePreviewState
 import com.example.model.ZipEntryItem
+import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -56,6 +64,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+  private val _githubUsername = MutableStateFlow(SecureTokenStore.loadUsername(application))
+  val githubUsername: StateFlow<String> = _githubUsername.asStateFlow()
+
+  private val _isGitHubConnected =
+    MutableStateFlow(SecureTokenStore.loadToken(application).isNotBlank())
+  val isGitHubConnected: StateFlow<Boolean> = _isGitHubConnected.asStateFlow()
+
+  private val _isPrivateRepo =
+    MutableStateFlow(SecureTokenStore.loadPrivateRepoPreference(application))
+  val isPrivateRepo: StateFlow<Boolean> = _isPrivateRepo.asStateFlow()
+
+  private val _cloudBuildState = MutableStateFlow<CloudBuildState>(CloudBuildState.Idle)
+  val cloudBuildState: StateFlow<CloudBuildState> = _cloudBuildState.asStateFlow()
+
+  private var cloudBuildJob: Job? = null
 
   val history: StateFlow<List<ProjectHistoryEntity>> =
     repository.history.stateIn(
@@ -308,6 +332,176 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   fun consumeSnackbar() {
     _snackbarMessage.value = null
+  }
+
+  fun connectGitHubToken(rawToken: String) {
+    val context = getApplication<Application>()
+    viewModelScope.launch {
+      _cloudBuildState.value = CloudBuildState.VerifyingToken
+      GitHubCloudBuilder.verifyToken(rawToken)
+        .onSuccess { username ->
+          SecureTokenStore.saveToken(context, rawToken, username)
+          _githubUsername.value = username
+          _isGitHubConnected.value = true
+          _cloudBuildState.value = CloudBuildState.Idle
+          _snackbarMessage.value = "Connected to GitHub as @$username"
+        }
+        .onFailure { ex ->
+          _cloudBuildState.value =
+            CloudBuildState.Failed(ex.message ?: "Could not verify GitHub token.")
+        }
+    }
+  }
+
+  fun disconnectGitHub() {
+    cancelCloudBuild()
+    SecureTokenStore.clearToken(getApplication())
+    _githubUsername.value = ""
+    _isGitHubConnected.value = false
+    _cloudBuildState.value = CloudBuildState.Idle
+    _snackbarMessage.value = "GitHub token cleared from device"
+  }
+
+  fun setPrivateRepo(isPrivate: Boolean) {
+    _isPrivateRepo.value = isPrivate
+    SecureTokenStore.savePrivateRepoPreference(getApplication(), isPrivate)
+  }
+
+  fun startCloudApkBuild() {
+    val project = _activeProject.value ?: return
+    val context = getApplication<Application>()
+    val token = SecureTokenStore.loadToken(context)
+    if (token.isBlank()) {
+      _cloudBuildState.value =
+        CloudBuildState.Failed("Connect your GitHub token first to compile an APK automatically.")
+      return
+    }
+    val override = _buildOverride.value
+    val preferredName =
+      override.appName.ifBlank {
+        project.metadata.appName.ifBlank { project.displayName.removeSuffix(".zip") }
+      }
+
+    cloudBuildJob?.cancel()
+    cloudBuildJob =
+      viewModelScope.launch {
+        var repoUrl = ""
+        var runUrl = ""
+        try {
+          val repoRef =
+            GitHubCloudBuilder.uploadProjectAndTriggerBuild(
+              context = context,
+              token = token,
+              isPrivateRepo = _isPrivateRepo.value,
+              project = project,
+              override = override,
+              onProgress = { stage, uploaded, total, url ->
+                if (url.isNotBlank()) repoUrl = url
+                _cloudBuildState.value =
+                  CloudBuildState.Uploading(
+                    stage = stage,
+                    uploadedFiles = uploaded,
+                    totalFiles = total,
+                    repoUrl = repoUrl,
+                  )
+              },
+            )
+          repoUrl = repoRef.repoUrl
+
+          val downloaded =
+            GitHubCloudBuilder.pollBuildAndDownloadApk(
+              context = context,
+              token = token,
+              repoRef = repoRef,
+              preferredAppName = preferredName,
+              onBuilding = { stage, status, elapsed, url ->
+                runUrl = url
+                _cloudBuildState.value =
+                  CloudBuildState.Building(
+                    stage = stage,
+                    runStatus = status,
+                    elapsedSeconds = elapsed,
+                    repoUrl = repoUrl,
+                    runUrl = runUrl,
+                  )
+              },
+              onDownloading = { stage, url ->
+                runUrl = url
+                _cloudBuildState.value =
+                  CloudBuildState.DownloadingApk(
+                    stage = stage,
+                    repoUrl = repoUrl,
+                    runUrl = runUrl,
+                  )
+              },
+            )
+
+          repository.markExportAction(project.sourceUri, "Built APK (Cloud)")
+          _cloudBuildState.value =
+            CloudBuildState.Succeeded(
+              apkFileName = downloaded.fileName,
+              apkFilePath = downloaded.file.absolutePath,
+              apkSizeBytes = downloaded.sizeBytes,
+              repoUrl = downloaded.repoUrl,
+              runUrl = downloaded.runUrl,
+            )
+          _snackbarMessage.value = "APK ready: ${downloaded.fileName}"
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (ex: Throwable) {
+          _cloudBuildState.value =
+            CloudBuildState.Failed(
+              message = ex.message ?: "Cloud APK build failed.",
+              repoUrl = repoUrl,
+              runUrl = runUrl,
+            )
+        }
+      }
+  }
+
+  fun cancelCloudBuild() {
+    cloudBuildJob?.cancel()
+    cloudBuildJob = null
+    if (
+      _cloudBuildState.value is CloudBuildState.Uploading ||
+        _cloudBuildState.value is CloudBuildState.Building ||
+        _cloudBuildState.value is CloudBuildState.DownloadingApk
+    ) {
+      _cloudBuildState.value = CloudBuildState.Idle
+      _snackbarMessage.value = "Build monitoring cancelled"
+    }
+  }
+
+  fun dismissCloudBuildState() {
+    _cloudBuildState.value = CloudBuildState.Idle
+  }
+
+  fun saveBuiltApkToUri(sourcePath: String, destinationUri: Uri, displayName: String) {
+    val context = getApplication<Application>()
+    viewModelScope.launch {
+      _exportState.value = ExportOperationState.Working("Saving APK…", 0.35f)
+      runCatching {
+          withContext(Dispatchers.IO) {
+            val src = File(sourcePath)
+            require(src.exists()) { "Built APK file no longer exists in cache." }
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+              src.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("Cannot write to selected destination.")
+          }
+        }
+        .onSuccess {
+          _exportState.value =
+            ExportOperationState.Success(
+              title = "APK Saved to Device!",
+              message = "Open it from your Downloads / Files app to install on Android.",
+              outputName = displayName,
+            )
+        }
+        .onFailure { ex ->
+          _exportState.value =
+            ExportOperationState.Error(ex.message ?: "Could not save APK file.")
+        }
+    }
   }
 
   fun deleteHistoryItem(id: Long) {

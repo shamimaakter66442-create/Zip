@@ -139,6 +139,20 @@ class ProjectAnalyzerTest {
     assertNotNull(ZipSecurity.formatBytes(1024 * 1024))
   }
 
+  @Test
+  fun generateGitHubActionsWorkflow_hasValidStepIndentationAndKeystore() {
+    val yaml =
+      ApkBuilderEngine.generateGitHubActionsWorkflow(
+        projectName = "Test App",
+        variant = com.example.model.BuildVariant.DEBUG,
+        hasGradleWrapper = false,
+      )
+    assertTrue(yaml.contains("      - name: Setup Gradle\n"))
+    assertTrue(yaml.contains("      - name: Build APK (assembleDebug)\n"))
+    assertTrue(yaml.contains("debug.keystore"))
+    assertTrue(yaml.contains("gradle-version: '8.11.1'"))
+  }
+
   private fun createZip(vararg entries: Pair<String, String>): ByteArray {
     val out = ByteArrayOutputStream()
     ZipOutputStream(out).use { zos ->
