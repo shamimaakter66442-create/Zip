@@ -4,8 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
-import java.io.File
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
@@ -34,16 +34,20 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -53,16 +57,28 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.ai.GeminiStudioViewModel
+import com.example.core.GoogleAuthHelper
+import com.example.core.SignInCancelledException
 import com.example.ui.components.ExportProgressDialog
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BuilderScreen
 import com.example.ui.screens.ExplorerScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.HubScreen
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import java.io.File
+import kotlinx.coroutines.launch
 
 const val ROUTE_HOME = "home"
 const val ROUTE_EXPLORER = "explorer"
 const val ROUTE_BUILDER = "builder"
 const val ROUTE_HISTORY = "history"
+const val ROUTE_HUB = "hub"
 
 private data class StudioTab(
   val route: String,
@@ -76,11 +92,88 @@ private val studioTabs =
     StudioTab(ROUTE_HOME, R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
     StudioTab(ROUTE_EXPLORER, R.string.nav_explorer, Icons.Rounded.FolderOpen, Icons.Outlined.FolderOpen),
     StudioTab(ROUTE_BUILDER, R.string.nav_builder, Icons.Rounded.Build, Icons.Outlined.Build),
+    StudioTab(ROUTE_HUB, R.string.nav_hub, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     StudioTab(ROUTE_HISTORY, R.string.nav_history, Icons.Rounded.History, Icons.Outlined.History),
   )
 
 @Composable
 fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val auth = remember { Firebase.auth }
+
+  var currentUser by remember { mutableStateOf<FirebaseUser?>(auth.currentUser) }
+  var isAuthLoading by remember { mutableStateOf(false) }
+  var authError by remember { mutableStateOf<String?>(null) }
+
+  DisposableEffect(auth) {
+    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+      currentUser = firebaseAuth.currentUser
+    }
+    auth.addAuthStateListener(listener)
+    onDispose { auth.removeAuthStateListener(listener) }
+  }
+
+  LaunchedEffect(Unit) {
+    if (auth.currentUser == null) {
+      GoogleAuthHelper.attemptAutoSignIn(context)?.let { user ->
+        currentUser = user
+      }
+    }
+  }
+
+  val signedInUser = currentUser
+  if (signedInUser == null) {
+    AuthScreen(
+      isLoading = isAuthLoading,
+      errorMessage = authError,
+      onSignInClick = {
+        scope.launch {
+          isAuthLoading = true
+          authError = null
+          GoogleAuthHelper.signInWithGoogle(context)
+            .onSuccess { user ->
+              currentUser = user
+            }
+            .onFailure { ex ->
+              if (ex !is SignInCancelledException) {
+                authError = ex.message ?: "Google Sign-In failed. Please try again."
+              }
+            }
+          isAuthLoading = false
+        }
+      },
+    )
+  } else {
+    key(signedInUser.uid) {
+      AuthenticatedStudioShell(
+        user = signedInUser,
+        studioViewModel = studioViewModel,
+        onSignOut = {
+          scope.launch {
+            GoogleAuthHelper.signOut(context)
+            currentUser = null
+          }
+        },
+      )
+    }
+  }
+}
+
+@Composable
+private fun AuthenticatedStudioShell(
+  user: FirebaseUser,
+  studioViewModel: StudioViewModel,
+  onSignOut: () -> Unit,
+) {
+  val context = LocalContext.current
+  val cloudHubViewModel: CloudHubViewModel =
+    viewModel(
+      key = user.uid,
+      factory = CloudHubViewModel.factory(context, user.uid),
+    )
+  val geminiViewModel: GeminiStudioViewModel = viewModel(key = "gemini_${user.uid}")
+
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentDestination = navBackStackEntry?.destination
@@ -102,7 +195,12 @@ fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
   val isPrivateRepo by studioViewModel.isPrivateRepo.collectAsStateWithLifecycle()
   val cloudBuildState by studioViewModel.cloudBuildState.collectAsStateWithLifecycle()
 
-  val context = LocalContext.current
+  val cloudProjects by cloudHubViewModel.cloudProjects.collectAsStateWithLifecycle()
+  val savedPresets by cloudHubViewModel.savedPresets.collectAsStateWithLifecycle()
+  val isSyncing by cloudHubViewModel.isSyncing.collectAsStateWithLifecycle()
+  val cloudStatusEvent by cloudHubViewModel.statusEvent.collectAsStateWithLifecycle()
+  val geminiState by geminiViewModel.uiState.collectAsStateWithLifecycle()
+
   var pendingBuilderOutputName by remember { mutableStateOf("project-apk-builder.zip") }
   var pendingApkOutputName by remember { mutableStateOf("repackaged-unsigned.apk") }
   var pendingBuiltApkPath by remember { mutableStateOf("") }
@@ -112,6 +210,12 @@ fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
     val msg = snackbarMessage ?: return@LaunchedEffect
     snackbarHostState.showSnackbar(msg)
     studioViewModel.consumeSnackbar()
+  }
+
+  LaunchedEffect(cloudStatusEvent) {
+    val msg = cloudStatusEvent ?: return@LaunchedEffect
+    snackbarHostState.showSnackbar(msg)
+    cloudHubViewModel.consumeStatusEvent()
   }
 
   // Zero-permission Storage Access Framework launchers
@@ -355,6 +459,39 @@ fun StudioApp(studioViewModel: StudioViewModel = viewModel()) {
               onExportCloudBuilderZip = launchExportBuilderZip,
               onRepackageApk = launchRepackageApk,
               onExtractZip = launchExtract,
+              onNotify = { studioViewModel.showMessage(it) },
+            )
+          }
+
+          composable(ROUTE_HUB) {
+            HubScreen(
+              userEmail = user.email.orEmpty(),
+              userDisplayName = user.displayName.orEmpty(),
+              activeProject = activeProject,
+              isGitHubConnected = isGitHubConnected,
+              githubUsername = githubUsername,
+              cloudProjects = cloudProjects,
+              savedPresets = savedPresets,
+              isSyncing = isSyncing,
+              geminiState = geminiState,
+              onSyncActiveProject = {
+                activeProject?.let { proj ->
+                  cloudHubViewModel.syncProject(proj, "Manual Cloud Sync")
+                }
+              },
+              onDeleteCloudProject = { cloudHubViewModel.deleteCloudProject(it) },
+              onSavePreset = { name, type, dur, damp, stiff, code ->
+                cloudHubViewModel.saveAnimationPreset(name, type, dur, damp, stiff, code)
+              },
+              onDeletePreset = { cloudHubViewModel.deleteAnimationPreset(it) },
+              onSendGeminiPrompt = { prompt ->
+                geminiViewModel.sendPrompt(prompt, activeProject)
+              },
+              onGenerateAnimWithGemini = { desc ->
+                geminiViewModel.generateAnimationSnippet(desc)
+              },
+              onClearGeminiChat = { geminiViewModel.clearConversation() },
+              onSignOut = onSignOut,
               onNotify = { studioViewModel.showMessage(it) },
             )
           }

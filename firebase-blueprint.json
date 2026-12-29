@@ -1,0 +1,80 @@
+{
+  "entities": {
+    "CloudProject": {
+      "title": "CloudProject",
+      "description": "Cloud-synced Android ZIP project scan and APK build readiness record owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "appName": { "type": "string", "maxLength": 100 },
+        "packageId": { "type": "string", "maxLength": 160 },
+        "projectTypeLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "readinessScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "fileCount": { "type": "integer", "minimum": 0, "maximum": 500000 },
+        "folderCount": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "totalSizeBytes": { "type": "integer", "minimum": 0 },
+        "lastAction": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "displayName",
+        "appName",
+        "packageId",
+        "projectTypeLabel",
+        "readinessScore",
+        "fileCount",
+        "folderCount",
+        "totalSizeBytes",
+        "lastAction",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnimationPreset": {
+      "title": "AnimationPreset",
+      "description": "Saved Jetpack Compose Animation Studio preset and generated Kotlin code owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "presetType": {
+          "type": "string",
+          "enum": [
+            "SPRING_BOUNCE",
+            "SMOOTH_TWEEN",
+            "PULSE_GLOW",
+            "SLIDE_REVEAL",
+            "ROTATE_FLIP",
+            "CUSTOM_AI"
+          ]
+        },
+        "durationMs": { "type": "integer", "minimum": 100, "maximum": 5000 },
+        "dampingRatio": { "type": "number", "minimum": 0.1, "maximum": 2.0 },
+        "stiffness": { "type": "number", "minimum": 20, "maximum": 2000 },
+        "kotlinCode": { "type": "string", "maxLength": 8000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "presetType",
+        "durationMs",
+        "dampingRatio",
+        "stiffness",
+        "kotlinCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/CloudProject" },
+      "description": "User-owned cloud-synced ZIP scan and APK build history records."
+    },
+    "/users/{userId}/animations/{animationId}": {
+      "schema": { "$ref": "#/entities/AnimationPreset" },
+      "description": "User-owned Animation Studio presets."
+    }
+  }
+}

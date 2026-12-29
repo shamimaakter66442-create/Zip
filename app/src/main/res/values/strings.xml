@@ -6,6 +6,7 @@
     <string name="nav_explorer">Files</string>
     <string name="nav_builder">APK Build</string>
     <string name="nav_history">History</string>
+    <string name="nav_hub">AI Hub</string>
 
     <!-- Home -->
     <string name="home_headline">Turn Project ZIPs Into Build-Ready APKs</string>
