@@ -1,0 +1,61 @@
+<resources>
+    <string name="app_name">Zip2Apk Studio</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Studio</string>
+    <string name="nav_explorer">Files</string>
+    <string name="nav_builder">APK Build</string>
+    <string name="nav_history">History</string>
+
+    <!-- Home -->
+    <string name="home_headline">Turn Project ZIPs Into Build-Ready APKs</string>
+    <string name="home_subtitle">Inspect exported folders, verify Gradle &amp; Manifest structure, and package an automated APK builder bundle—right from your phone.</string>
+    <string name="action_pick_zip">Select Project ZIP</string>
+    <string name="action_create_sample">Try Sample Info</string>
+    <string name="action_open_explorer">Browse Files</string>
+    <string name="action_open_builder">Open APK Builder</string>
+    <string name="action_extract_zip">Extract Safely</string>
+    <string name="home_how_title">How ZIP → APK Actually Works</string>
+    <string name="home_no_project_title">No Archive Loaded Yet</string>
+    <string name="home_no_project_desc">Pick any Android Studio ZIP, AI Studio export, or prebuilt archive to inspect every file and generate a real installable APK build bundle.</string>
+
+    <!-- Explorer -->
+    <string name="explorer_title">Archive Explorer</string>
+    <string name="explorer_search_hint">Search files or folders…</string>
+    <string name="explorer_empty_folder">No files match this folder or filter.</string>
+    <string name="explorer_preview_title">File Preview</string>
+    <string name="explorer_preview_binary">Binary file preview is disabled. Extract the ZIP to view it externally.</string>
+
+    <!-- Builder -->
+    <string name="builder_title">APK Build &amp; Package</string>
+    <string name="builder_readiness">Build Readiness</string>
+    <string name="builder_config_title">APK Metadata Override</string>
+    <string name="builder_export_workflow">Export GitHub Actions Builder ZIP</string>
+    <string name="builder_repackage_apk">Repackage Unsigned .APK</string>
+    <string name="builder_copy_gradle">Copy Gradle Command</string>
+    <string name="builder_copy_workflow">Copy Workflow YAML</string>
+    <string name="builder_commands_title">Exact Build Commands</string>
+    <string name="builder_honest_notice_title">Why On-Device Source Compilation Needs Cloud Build</string>
+    <string name="builder_honest_notice_body">A ZIP of Kotlin/Compose source code cannot be renamed directly to .apk. Android requires Gradle, Kotlinc, AAPT2, and cryptographic signing. Export the Cloud Builder ZIP below, upload it to a GitHub repo, and GitHub Actions builds a real installable signed APK automatically—no PC needed!</string>
+    <string name="builder_prebuilt_notice_title">Compiled APK Artifacts Detected!</string>
+    <string name="builder_prebuilt_notice_body">This archive contains AndroidManifest.xml, classes.dex, and resources.arsc. You can repackage it directly as an unsigned .apk archive right on this device (keeping resources.arsc uncompressed).</string>
+
+    <!-- History -->
+    <string name="history_title">Project History</string>
+    <string name="history_empty_title">No Scanned Projects</string>
+    <string name="history_empty_desc">Every ZIP you analyze or package is saved locally on this device so you can track readiness scores and exports.</string>
+    <string name="action_clear_history">Clear All</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Common -->
+    <string name="cd_hero_banner">Illustration of source code folders assembling into an Android app package</string>
+    <string name="cd_empty_archive">Illustration of an open zip archive box with floating blueprint cards</string>
+    <string name="cd_pick_zip">Select a ZIP file from device storage</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_copy">Copy to clipboard</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_clear_search">Clear search query</string>
+    <string name="cd_folder">Folder</string>
+    <string name="cd_file">File</string>
+    <string name="cd_delete_item">Delete history record</string>
+</resources>

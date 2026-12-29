@@ -1,0 +1,6 @@
+{
+  "name": "Zip2Apk Studio",
+  "description": "Inspect Android project ZIPs, browse code folders safely, validate APK readiness, and export ready-to-build GitHub Actions APK builder bundles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
