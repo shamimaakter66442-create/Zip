@@ -54,6 +54,12 @@ tailrec fun Context?.findActivity(): Activity? =
 object GoogleAuthHelper {
   private const val TAG = "Auth"
 
+  private fun getWebClientId(context: Context): String {
+    val resId =
+      context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    return if (resId != 0) runCatching { context.getString(resId) }.getOrNull().orEmpty() else ""
+  }
+
   /**
    * Attempts silent startup sign-in using GetGoogleIdOption with authorized accounts only.
    * Uses a single credential option per GetCredentialRequest as required by Credential Manager.
@@ -61,8 +67,7 @@ object GoogleAuthHelper {
   suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
     val activity = context.findActivity() ?: return null
     if (Firebase.auth.currentUser != null) return Firebase.auth.currentUser
-    val clientId =
-      runCatching { context.getString(R.string.default_web_client_id) }.getOrNull().orEmpty()
+    val clientId = getWebClientId(context)
     if (clientId.isBlank()) {
       Log.w(TAG, "default_web_client_id missing; skipping auto sign-in.")
       return null
@@ -109,8 +114,7 @@ object GoogleAuthHelper {
     val activity =
       context.findActivity()
         ?: return Result.failure(IllegalStateException("Activity context unavailable."))
-    val clientId =
-      runCatching { context.getString(R.string.default_web_client_id) }.getOrNull().orEmpty()
+    val clientId = getWebClientId(context)
     if (clientId.isBlank()) {
       return Result.failure(
         IllegalStateException("Google OAuth client ID is not configured in google-services.json.")

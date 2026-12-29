@@ -150,7 +150,7 @@ class ProjectAnalyzerTest {
     assertTrue(yaml.contains("      - name: Setup Gradle\n"))
     assertTrue(yaml.contains("      - name: Build APK (assembleDebug)\n"))
     assertTrue(yaml.contains("debug.keystore"))
-    assertTrue(yaml.contains("gradle-version: '8.11.1'"))
+    assertTrue(yaml.contains("gradle-version: '9.3.1'"))
   }
 
   private fun createZip(vararg entries: Pair<String, String>): ByteArray {

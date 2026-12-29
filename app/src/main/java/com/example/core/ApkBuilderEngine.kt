@@ -30,15 +30,18 @@ object ApkBuilderEngine {
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '9.3.1'
 
       - name: Build APK (${variant.gradleTask})
+        env:
+          JAVA_TOOL_OPTIONS: "-Xmx3g"
         run: |
+          GRADLE_ARGS="${variant.gradleTask} --no-daemon --no-configuration-cache -Dorg.gradle.jvmargs=-Xmx3g"
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            ./gradlew ${variant.gradleTask} --no-daemon --stacktrace
+            ./gradlew ${'$'}GRADLE_ARGS
           else
-            gradle ${variant.gradleTask} --no-daemon --stacktrace
+            gradle ${'$'}GRADLE_ARGS
           fi
       """.trimIndent().prependIndent("      ")
 
@@ -57,15 +60,18 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Accept Android SDK Licenses
         run: |
-          yes | ${'$'}{ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          SDKMANAGER="${'$'}{ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "${'$'}SDKMANAGER" ]; then
+            yes | "${'$'}SDKMANAGER" --licenses > /dev/null || true
+          fi
 
       - name: Ensure debug keystore exists
         run: |
